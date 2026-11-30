@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, Box3, BoxGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, FogExp2, Group,
+  AdditiveBlending, AnimationMixer, Box3, BoxGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, FogExp2, Group,
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicNodeMaterial,
   MeshStandardNodeMaterial, Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Ray, Scene,
   SphereGeometry, Vector2, Vector3,
@@ -9,6 +9,7 @@ import {
   abs, color, float, instanceIndex, mix, positionGeometry, positionLocal, positionWorld, sin, smoothstep, time, uniform, uv, vec3,
 } from 'three/tsl'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { createText, wipe } from 'lettra/three'
 import type { MSDFFont } from 'lettra'
 
@@ -204,15 +205,15 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
   }
   scene.add(kelp)
 
-  // ── fish: loaded from /sakura/shiny_fish.glb, each swimming independently across the reef
-  const fishCount = 44
+  // ── fish: loaded from /sakura/animated_swimming_tropical_fish_school_loop.glb
+  const fishCount = 12
   const fishData = Array.from({ length: fishCount }, (_, i) => {
-    const z0 = 6 - (i / fishCount) * 288 + (rand() - 0.5) * 6
-    const home = new Vector3((rand() - 0.5) * 12, 0.2 + rand() * 4.5, z0)
+    const z0 = 2 - (i / fishCount) * 276 + (rand() - 0.5) * 8
+    const home = new Vector3((rand() - 0.5) * 10, 0.5 + rand() * 3.8, z0)
     const phase = rand() * Math.PI * 2
     const pos = new Vector3(
       home.x + Math.sin(phase) * 3,
-      home.y + Math.cos(phase) * 0.8,
+      home.y + Math.cos(phase) * 0.7,
       home.z + Math.cos(phase) * 3,
     )
     return {
@@ -220,61 +221,94 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       pos,
       vel: new Vector3(rand() - 0.5, (rand() - 0.5) * 0.2, rand() - 0.5).normalize().multiplyScalar(0.8),
       quat: new Quaternion(),
-      radius: 4.5 + rand() * 5.5,
-      speed: 0.22 + rand() * 0.26,
+      radius: 4.5 + rand() * 5.0,
+      speed: 0.2 + rand() * 0.22,
       dir: rand() < 0.5 ? 1 : -1,
       phase,
-      size: 0.65 + rand() * 0.45,
+      size: 0.8 + rand() * 0.4,
+      group: null as Group | null,
+      mixer: null as AnimationMixer | null,
     }
   })
 
   let isDisposed = false
-  const fishMeshes: InstancedMesh[] = []
   const fishGeos: BufferGeometry[] = []
   const fishMats: Material[] = []
   const fishTexs: Texture[] = []
-  new GLTFLoader().loadAsync('/sakura/shiny_fish.glb').then((gltf) => {
+  new GLTFLoader().loadAsync('/sakura/animated_swimming_tropical_fish_school_loop.glb').then((gltf) => {
     if (isDisposed) return
     gltf.scene.updateMatrixWorld(true)
     const box = new Box3().setFromObject(gltf.scene)
     const center = box.getCenter(new Vector3())
     const size = box.getSize(new Vector3())
-    const norm = 1 / Math.max(size.x, size.y, size.z, 1e-4)
+    const norm = 6.5 / Math.max(size.x, size.y, size.z, 1e-4)
 
     const matCache = new Map<Material, MeshStandardNodeMaterial>()
     const toNodeMat = (src: Material) => {
       const cached = matCache.get(src)
       if (cached) return cached
-      const std = src as Material & { map?: Texture | null; color?: Color; roughness?: number; metalness?: number }
+      const std = src as Material & {
+        map?: Texture | null
+        emissiveMap?: Texture | null
+        normalMap?: Texture | null
+        aoMap?: Texture | null
+        color?: Color
+        emissive?: Color
+        roughness?: number
+        metalness?: number
+      }
       const nm = new MeshStandardNodeMaterial({
         color: std.color ? std.color.clone() : new Color('#ffffff'),
         map: std.map ?? null,
-        roughness: std.roughness ?? 0.4,
-        metalness: std.metalness ?? 0.2,
+        emissive: std.emissive ? std.emissive.clone() : new Color('#000000'),
+        emissiveMap: std.emissiveMap ?? null,
+        normalMap: std.normalMap ?? null,
+        aoMap: std.aoMap ?? null,
+        roughness: std.roughness ?? 0.45,
+        metalness: std.metalness ?? 0.1,
         side: DoubleSide,
       })
-      if (std.map) fishTexs.push(std.map)
+      for (const tx of [std.map, std.emissiveMap, std.normalMap, std.aoMap]) {
+        if (tx) fishTexs.push(tx)
+      }
       matCache.set(src, nm)
       fishMats.push(nm)
       return nm
     }
 
+    // convert materials & collect geometries once before cloning
     gltf.scene.traverse((obj) => {
       const m = obj as Mesh
       if (!m.isMesh) return
-      const geo = m.geometry.clone()
-      geo.applyMatrix4(m.matrixWorld)
-      geo.translate(-center.x, -center.y, -center.z)
-      geo.scale(norm, norm, norm)
-      fishGeos.push(geo)
-      const srcMat = Array.isArray(m.material) ? m.material[0] : m.material
-      const im = new InstancedMesh(geo, toNodeMat(srcMat), fishCount)
-      im.frustumCulled = false
-      fishMeshes.push(im)
-      scene.add(im)
+      fishGeos.push(m.geometry)
+      m.frustumCulled = false
+      m.material = Array.isArray(m.material) ? m.material.map(toNodeMat) : toNodeMat(m.material)
     })
+
+    const clip = gltf.animations[0]
+    for (let i = 0; i < fishCount; i++) {
+      const f = fishData[i]
+      const wrapper = new Group()
+      const clone = SkeletonUtils.clone(gltf.scene)
+      clone.scale.setScalar(norm)
+      clone.position.set(-center.x * norm, -center.y * norm, -center.z * norm)
+      wrapper.add(clone)
+      wrapper.position.copy(f.pos)
+      wrapper.scale.setScalar(f.size)
+      scene.add(wrapper)
+      f.group = wrapper
+
+      if (clip) {
+        const mixer = new AnimationMixer(clone)
+        const action = mixer.clipAction(clip)
+        action.timeScale = 0.8 + rand() * 0.4
+        action.play()
+        mixer.update(rand() * clip.duration)
+        f.mixer = mixer
+      }
+    }
   }).catch((err) => {
-    console.warn('[sakura] shiny_fish.glb failed to load', err)
+    console.warn('[sakura] animated_swimming_tropical_fish_school_loop.glb failed to load', err)
   })
 
   // ── bubbles: rise, wobble, part around the pointer; a click releases a burst
@@ -513,20 +547,17 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
 
         f.vel.lerp(desired, Math.min(1, fstep * steerRate))
         f.pos.addScaledVector(f.vel, fstep)
-        // face direction of travel with a subtle swim wiggle
         if (f.vel.lengthSq() > 1e-5) {
           o2.position.copy(f.pos)
           o2.lookAt(lookAt.copy(f.pos).add(f.vel))
           f.quat.slerp(o2.quaternion, Math.min(1, fstep * 4))
         }
-        o2.position.copy(f.pos)
-        o2.quaternion.copy(f.quat)
-        if (!reduced) o2.rotateY(Math.sin(t * (4 + f.speed * 5) + f.phase) * 0.08)
-        o2.scale.setScalar(f.size * 1.25) // o2 is shared with the bubbles; set every field
-        o2.updateMatrix()
-        for (const fm of fishMeshes) fm.setMatrixAt(i, o2.matrix)
+        if (f.group) {
+          f.group.position.copy(f.pos)
+          f.group.quaternion.copy(f.quat)
+        }
+        if (f.mixer && !reduced) f.mixer.update(fstep)
       }
-      for (const fm of fishMeshes) fm.instanceMatrix.needsUpdate = true
 
       // bubbles
       const step = reduced ? dt * 0.3 : dt
@@ -619,10 +650,14 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
         t.dispose({ map: false })
       }
       for (const x of disposables) x.dispose()
+      for (const f of fishData) {
+        if (f.mixer) f.mixer.stopAllAction()
+        if (f.group) f.group.removeFromParent()
+      }
       for (const g of fishGeos) g.dispose()
       for (const m of fishMats) m.dispose()
       for (const tx of fishTexs) tx.dispose()
-      for (const m of [rays, rocks, coral, kelp, ...fishMeshes, bubbles]) m.dispose()
+      for (const m of [rays, rocks, coral, kelp, bubbles]) m.dispose()
       for (const tb of tablets) tb.group.removeFromParent()
     },
   }
