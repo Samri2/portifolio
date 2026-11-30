@@ -228,17 +228,37 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
     }
   })
 
+  let isDisposed = false
   const fishMeshes: InstancedMesh[] = []
   const fishGeos: BufferGeometry[] = []
   const fishMats: Material[] = []
-  const fishReady = new GLTFLoader().loadAsync('/sakura/shiny_fish.glb').then((gltf) => {
+  const fishTexs: Texture[] = []
+  new GLTFLoader().loadAsync('/sakura/shiny_fish.glb').then((gltf) => {
+    if (isDisposed) return
     gltf.scene.updateMatrixWorld(true)
     const box = new Box3().setFromObject(gltf.scene)
     const center = box.getCenter(new Vector3())
     const size = box.getSize(new Vector3())
     const norm = 1 / Math.max(size.x, size.y, size.z, 1e-4)
 
-    const parts: { geo: BufferGeometry; mat: Material | Material[] }[] = []
+    const matCache = new Map<Material, MeshStandardNodeMaterial>()
+    const toNodeMat = (src: Material) => {
+      const cached = matCache.get(src)
+      if (cached) return cached
+      const std = src as Material & { map?: Texture | null; color?: Color; roughness?: number; metalness?: number }
+      const nm = new MeshStandardNodeMaterial({
+        color: std.color ? std.color.clone() : new Color('#ffffff'),
+        map: std.map ?? null,
+        roughness: std.roughness ?? 0.4,
+        metalness: std.metalness ?? 0.2,
+        side: DoubleSide,
+      })
+      if (std.map) fishTexs.push(std.map)
+      matCache.set(src, nm)
+      fishMats.push(nm)
+      return nm
+    }
+
     gltf.scene.traverse((obj) => {
       const m = obj as Mesh
       if (!m.isMesh) return
@@ -246,18 +266,15 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       geo.applyMatrix4(m.matrixWorld)
       geo.translate(-center.x, -center.y, -center.z)
       geo.scale(norm, norm, norm)
-      parts.push({ geo, mat: m.material })
       fishGeos.push(geo)
-      if (Array.isArray(m.material)) fishMats.push(...m.material)
-      else fishMats.push(m.material)
-    })
-
-    for (const part of parts) {
-      const im = new InstancedMesh(part.geo, part.mat, fishCount)
+      const srcMat = Array.isArray(m.material) ? m.material[0] : m.material
+      const im = new InstancedMesh(geo, toNodeMat(srcMat), fishCount)
       im.frustumCulled = false
       fishMeshes.push(im)
       scene.add(im)
-    }
+    })
+  }).catch((err) => {
+    console.warn('[sakura] shiny_fish.glb failed to load', err)
   })
 
   // ── bubbles: rise, wobble, part around the pointer; a click releases a burst
@@ -592,11 +609,11 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       }
     },
     async warmup(renderer) {
-      await fishReady
       for (const t of texts) await t.warmup(renderer, camera, scene)
       await renderer.compileAsync(scene, camera)
     },
     dispose() {
+      isDisposed = true
       for (const t of texts) {
         t.mesh.removeFromParent()
         t.dispose({ map: false })
@@ -604,6 +621,7 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       for (const x of disposables) x.dispose()
       for (const g of fishGeos) g.dispose()
       for (const m of fishMats) m.dispose()
+      for (const tx of fishTexs) tx.dispose()
       for (const m of [rays, rocks, coral, kelp, ...fishMeshes, bubbles]) m.dispose()
       for (const tb of tablets) tb.group.removeFromParent()
     },
