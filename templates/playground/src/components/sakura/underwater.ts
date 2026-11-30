@@ -204,21 +204,27 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
   }
   scene.add(kelp)
 
-  // ── fish: loaded from /sakura/shiny_fish.glb, normalized to ~1 unit and instanced per school
-  const FISH_PER_SCHOOL = 9
-  const homes = Array.from({ length: 8 }, (_, k) => new Vector3(k % 2 ? 3.4 : -3.4, 3 + rand() * 1.6, -6 - k * 36))
-  const fishCount = homes.length * FISH_PER_SCHOOL
+  // ── fish: loaded from /sakura/shiny_fish.glb, each swimming independently across the reef
+  const fishCount = 44
   const fishData = Array.from({ length: fishCount }, (_, i) => {
-    const school = Math.floor(i / FISH_PER_SCHOOL)
-    const h = homes[school]
-    const pos = new Vector3(h.x + (rand() - 0.5) * 3, h.y + (rand() - 0.5), h.z + (rand() - 0.5) * 3)
+    const z0 = 6 - (i / fishCount) * 288 + (rand() - 0.5) * 6
+    const home = new Vector3((rand() - 0.5) * 12, 0.2 + rand() * 4.5, z0)
+    const phase = rand() * Math.PI * 2
+    const pos = new Vector3(
+      home.x + Math.sin(phase) * 3,
+      home.y + Math.cos(phase) * 0.8,
+      home.z + Math.cos(phase) * 3,
+    )
     return {
-      school,
+      home,
       pos,
-      vel: new Vector3(rand() - 0.5, 0, rand() - 0.5).multiplyScalar(0.3),
-      offset: new Vector3((rand() - 0.5) * 2.2, (rand() - 0.5) * 0.9, (rand() - 0.5) * 2.2),
+      vel: new Vector3(rand() - 0.5, (rand() - 0.5) * 0.2, rand() - 0.5).normalize().multiplyScalar(0.8),
       quat: new Quaternion(),
-      size: 0.85 + rand() * 0.45,
+      radius: 4.5 + rand() * 5.5,
+      speed: 0.22 + rand() * 0.26,
+      dir: rand() < 0.5 ? 1 : -1,
+      phase,
+      size: 0.65 + rand() * 0.45,
     }
   })
 
@@ -442,43 +448,70 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       look.set(sway.x * 1.5, 0.8 + sway.y * 0.6, z - 14)
       camera.lookAt(look)
 
-      // fish: each steers gently toward a point circling its school's home, at an unhurried pace
+      // pointer ray (shared by fish & bubbles)
+      pointerOn = !!ndc
+      if (ndc) {
+        ray.origin.copy(camera.position)
+        ray.direction.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.position).normalize()
+      }
+
+      // fish: each swims independently along its own roaming path, keeps distance from others, and reacts to the cursor
       const t = reduced ? 0 : elapsed
       const fstep = reduced ? 0 : Math.min(dt, 0.05)
       for (let i = 0; i < fishCount; i++) {
         const f = fishData[i]
-        const h = homes[f.school]
-        const a = t * 0.12 + f.school * 1.3
+        const a = t * f.speed * f.dir + f.phase
         target.set(
-          h.x + Math.cos(a) * 3.2 + f.offset.x,
-          h.y + Math.sin(t * 0.17 + f.school) * 0.5 + f.offset.y,
-          h.z + Math.sin(a) * 3.2 + f.offset.z,
+          f.home.x + Math.sin(a) * f.radius,
+          f.home.y + Math.sin(a * 1.3 + f.phase) * 1.1,
+          f.home.z + Math.cos(a * 0.7 + f.phase) * f.radius,
         )
         desired.subVectors(target, f.pos)
         const dist = desired.length()
-        desired.multiplyScalar(dist > 1e-4 ? Math.min(0.75, dist * 0.6) / dist : 0)
-        f.vel.lerp(desired, Math.min(1, fstep * 0.7))
+        desired.multiplyScalar(dist > 1e-4 ? Math.min(1.8, dist * 0.7) / dist : 0)
+
+        // gentle separation so fish don't clump together
+        for (let j = 0; j < fishCount; j++) {
+          if (i === j) continue
+          away.subVectors(f.pos, fishData[j].pos)
+          const d2 = away.lengthSq()
+          if (d2 > 1e-5 && d2 < 6.25) {
+            const sep = (1 - Math.sqrt(d2) / 2.5) * 1.8
+            desired.addScaledVector(away.normalize(), sep)
+          }
+        }
+
+        // cursor awareness: fish near the pointer ray notice it and dart around it
+        let steerRate = 1.1
+        if (pointerOn && !reduced) {
+          ray.closestPointToPoint(f.pos, c)
+          away.subVectors(f.pos, c)
+          const dd = away.length()
+          if (dd < 5.0 && dd > 1e-4) {
+            const flee = (1 - dd / 5.0) * 6.5
+            desired.addScaledVector(away.divideScalar(dd), flee)
+            steerRate = 3.5
+          }
+        }
+
+        f.vel.lerp(desired, Math.min(1, fstep * steerRate))
         f.pos.addScaledVector(f.vel, fstep)
-        // face the direction of travel, turning smoothly; bank a little into turns
+        // face direction of travel with a subtle swim wiggle
         if (f.vel.lengthSq() > 1e-5) {
           o2.position.copy(f.pos)
           o2.lookAt(lookAt.copy(f.pos).add(f.vel))
-          f.quat.slerp(o2.quaternion, Math.min(1, fstep * 2.5))
+          f.quat.slerp(o2.quaternion, Math.min(1, fstep * 4))
         }
         o2.position.copy(f.pos)
         o2.quaternion.copy(f.quat)
-        o2.scale.setScalar(f.size * 1.4) // o2 is shared with the bubbles; set every field
+        if (!reduced) o2.rotateY(Math.sin(t * (4 + f.speed * 5) + f.phase) * 0.08)
+        o2.scale.setScalar(f.size * 1.25) // o2 is shared with the bubbles; set every field
         o2.updateMatrix()
         for (const fm of fishMeshes) fm.setMatrixAt(i, o2.matrix)
       }
       for (const fm of fishMeshes) fm.instanceMatrix.needsUpdate = true
 
       // bubbles
-      pointerOn = !!ndc
-      if (ndc) {
-        ray.origin.copy(camera.position)
-        ray.direction.set(ndc.x, ndc.y, 0.5).unproject(camera).sub(camera.position).normalize()
-      }
       const step = reduced ? dt * 0.3 : dt
       for (let i = 0; i < BUBBLES; i++) {
         const ix = i * 3
