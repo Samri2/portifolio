@@ -1,14 +1,14 @@
 import {
-  AdditiveBlending, BoxGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, FogExp2, Group,
-  HemisphereLight, IcosahedronGeometry, InstancedMesh, LatheGeometry, Mesh, MeshBasicNodeMaterial,
-  MeshStandardNodeMaterial, Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Ray, Scene, Shape, ShapeGeometry,
+  AdditiveBlending, Box3, BoxGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, FogExp2, Group,
+  HemisphereLight, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicNodeMaterial,
+  MeshStandardNodeMaterial, Object3D, PerspectiveCamera, PlaneGeometry, Quaternion, Ray, Scene,
   SphereGeometry, Vector2, Vector3,
 } from 'three/webgpu'
-import type { BufferAttribute, Material, Texture, WebGPURenderer } from 'three/webgpu'
+import type { BufferAttribute, BufferGeometry, Material, Texture, WebGPURenderer } from 'three/webgpu'
 import {
   abs, color, float, instanceIndex, mix, positionGeometry, positionLocal, positionWorld, sin, smoothstep, time, uniform, uv, vec3,
 } from 'three/tsl'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { createText, wipe } from 'lettra/three'
 import type { MSDFFont } from 'lettra'
 
@@ -204,55 +204,12 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
   }
   scene.add(kelp)
 
-  // ── fish: a laterally-flattened lathe body with a forked tail and dorsal fin; a wave runs
-  // from head to tail as they swim. Small schools loiter slowly around homes along the reef.
-  const profile = [
-    [0.0, 0.5], [0.035, 0.47], [0.075, 0.4], [0.11, 0.28], [0.125, 0.14], [0.12, 0.0],
-    [0.1, -0.14], [0.07, -0.28], [0.04, -0.4], [0.025, -0.46], [0.0, -0.48],
-  ].map(([r, y]) => new Vector2(r, y))
-  const body = new LatheGeometry(profile, 14)
-  body.rotateX(Math.PI / 2) // lathe axis y → swim axis z, nose at +z
-  body.scale(0.55, 1.15, 1) // tall and thin, like a reef fish
-  const tailShape = new Shape()
-  tailShape.moveTo(0, 0)
-  tailShape.quadraticCurveTo(0.12, 0.05, 0.24, 0.17)
-  tailShape.lineTo(0.16, 0)
-  tailShape.lineTo(0.24, -0.17)
-  tailShape.quadraticCurveTo(0.12, -0.05, 0, 0)
-  const tailFin = new ShapeGeometry(tailShape, 6)
-  tailFin.rotateY(Math.PI / 2) // into the y–z plane, trailing toward −z
-  tailFin.translate(0, 0, -0.44)
-  const dorsalShape = new Shape()
-  dorsalShape.moveTo(0, 0)
-  dorsalShape.lineTo(0.26, 0)
-  dorsalShape.quadraticCurveTo(0.08, 0.05, 0.02, 0.12)
-  dorsalShape.lineTo(0, 0)
-  const dorsal = new ShapeGeometry(dorsalShape, 4)
-  dorsal.rotateY(Math.PI / 2)
-  dorsal.translate(0, 0.125, 0.14)
-  const fishGeo = keep(mergeGeometries([body.toNonIndexed(), tailFin.toNonIndexed(), dorsal.toNonIndexed()])!)
-  for (const g of [body, tailFin, dorsal]) g.dispose()
-
-  const fishMat = keep(new MeshStandardNodeMaterial({ side: DoubleSide, roughness: 0.45, metalness: 0.15 }))
-  // positionGeometry: the raw shape coordinates (positionLocal already carries the instance transform here)
-  const fz2 = positionGeometry.z
-  const swimPhase = instanceIndex.toFloat().mul(2.3)
-  // the swim wave: travels head → tail, amplitude growing toward the tail
-  const swimWave = sin(time.mul(3.4).add(swimPhase).sub(fz2.mul(7))).mul(float(0.5).sub(fz2).pow(2).mul(0.11))
-  fishMat.positionNode = positionLocal.add(vec3(swimWave, 0, 0))
-  // countershading: dark back, pale belly, a faint lateral stripe, and dark eyes
-  const back = smoothstep(-0.06, 0.1, positionGeometry.y)
-  const stripe = smoothstep(0, 0.012, abs(positionGeometry.y.sub(0.01))).oneMinus().mul(smoothstep(0.1, 0.35, fz2).oneMinus()).mul(0.25)
-  const eye = smoothstep(0.018, 0.03, vec3(abs(positionGeometry.x).sub(0.04).max(0), positionGeometry.y.sub(0.035), fz2.sub(0.37)).length()).oneMinus()
-  fishMat.colorNode = mix(mix(vec3(1, 1, 0.96), vec3(0.42, 0.42, 0.46), back).add(stripe), vec3(0.04, 0.05, 0.07), eye)
+  // ── fish: loaded from /sakura/shiny_fish.glb, normalized to ~1 unit and instanced per school
   const FISH_PER_SCHOOL = 9
   const homes = Array.from({ length: 8 }, (_, k) => new Vector3(k % 2 ? 3.4 : -3.4, 3 + rand() * 1.6, -6 - k * 36))
-  const fish = new InstancedMesh(fishGeo, fishMat, homes.length * FISH_PER_SCHOOL)
-  fish.frustumCulled = false
-  const species = ['#ffb347', '#5fc9f0', '#ffd84d', '#ff7f6a', '#b9a7ff', '#7ef0c4']
-  const fishData = Array.from({ length: fish.count }, (_, i) => {
+  const fishCount = homes.length * FISH_PER_SCHOOL
+  const fishData = Array.from({ length: fishCount }, (_, i) => {
     const school = Math.floor(i / FISH_PER_SCHOOL)
-    fish.setColorAt(i, cc.set(species[school % species.length]).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.08))
     const h = homes[school]
     const pos = new Vector3(h.x + (rand() - 0.5) * 3, h.y + (rand() - 0.5), h.z + (rand() - 0.5) * 3)
     return {
@@ -262,6 +219,38 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       offset: new Vector3((rand() - 0.5) * 2.2, (rand() - 0.5) * 0.9, (rand() - 0.5) * 2.2),
       quat: new Quaternion(),
       size: 0.85 + rand() * 0.45,
+    }
+  })
+
+  const fishMeshes: InstancedMesh[] = []
+  const fishGeos: BufferGeometry[] = []
+  const fishMats: Material[] = []
+  const fishReady = new GLTFLoader().loadAsync('/sakura/shiny_fish.glb').then((gltf) => {
+    gltf.scene.updateMatrixWorld(true)
+    const box = new Box3().setFromObject(gltf.scene)
+    const center = box.getCenter(new Vector3())
+    const size = box.getSize(new Vector3())
+    const norm = 1 / Math.max(size.x, size.y, size.z, 1e-4)
+
+    const parts: { geo: BufferGeometry; mat: Material | Material[] }[] = []
+    gltf.scene.traverse((obj) => {
+      const m = obj as Mesh
+      if (!m.isMesh) return
+      const geo = m.geometry.clone()
+      geo.applyMatrix4(m.matrixWorld)
+      geo.translate(-center.x, -center.y, -center.z)
+      geo.scale(norm, norm, norm)
+      parts.push({ geo, mat: m.material })
+      fishGeos.push(geo)
+      if (Array.isArray(m.material)) fishMats.push(...m.material)
+      else fishMats.push(m.material)
+    })
+
+    for (const part of parts) {
+      const im = new InstancedMesh(part.geo, part.mat, fishCount)
+      im.frustumCulled = false
+      fishMeshes.push(im)
+      scene.add(im)
     }
   })
 
@@ -286,7 +275,7 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
     BS[i] = 0.03 + rand() * 0.09
   }
   for (let i = 0; i < BUBBLES; i++) spawn(i, CAM_START)
-  scene.add(fish, bubbles)
+  scene.add(bubbles)
 
   // ── the skills, drifting by as Lettra type with a glowing level bar beneath each
   const heading = createText({
@@ -386,17 +375,22 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
 
   let aspect = 1
   const layoutText = () => {
-    const size = aspect < 0.9 ? 0.75 : 1
+    const narrow = aspect < 0.7
+    const tablet = aspect >= 0.7 && aspect < 1.05
+    const size = narrow ? 0.56 : tablet ? 0.8 : 1
     heading.mesh.scale.setScalar(1.6 * size)
     projHead.mesh.scale.setScalar(1.6 * size)
     projKicker.mesh.scale.setScalar(0.28 * size)
-    for (const tb of tablets) tb.group.scale.setScalar(aspect < 0.9 ? 0.7 : 1)
+    const tabletScale = narrow ? 0.52 : tablet ? 0.76 : 1
+    for (const tb of tablets) tb.group.scale.setScalar(tabletScale)
     kicker.mesh.scale.setScalar(0.28 * size)
+    const maxSkillW = aspect < 1.05 ? Math.max(1.8, aspect * 5.2) : Infinity
     for (const it of items) {
       const em = it.name.layout.metrics.fontSize
-      const nameScale = 0.42 * size
-      const width = (it.name.layout.width / em) * nameScale
-      const x0 = aspect < 0.9 ? -width / 2 : it.side < 0 ? -0.5 - width : 0.5
+      const rawW = it.name.layout.width / em
+      const nameScale = Math.min(0.42 * size, maxSkillW / Math.max(rawW, 1e-3))
+      const width = rawW * nameScale
+      const x0 = aspect < 1.0 ? -width / 2 : it.side < 0 ? -0.5 - width : 0.5
       const y = 0.6 + (it.side < 0 ? 0.3 : -0.2)
       it.name.mesh.scale.setScalar(nameScale)
       it.name.mesh.position.set(x0, y, it.z)
@@ -451,7 +445,7 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       // fish: each steers gently toward a point circling its school's home, at an unhurried pace
       const t = reduced ? 0 : elapsed
       const fstep = reduced ? 0 : Math.min(dt, 0.05)
-      for (let i = 0; i < fish.count; i++) {
+      for (let i = 0; i < fishCount; i++) {
         const f = fishData[i]
         const h = homes[f.school]
         const a = t * 0.12 + f.school * 1.3
@@ -475,9 +469,9 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
         o2.quaternion.copy(f.quat)
         o2.scale.setScalar(f.size * 1.4) // o2 is shared with the bubbles; set every field
         o2.updateMatrix()
-        fish.setMatrixAt(i, o2.matrix)
+        for (const fm of fishMeshes) fm.setMatrixAt(i, o2.matrix)
       }
-      fish.instanceMatrix.needsUpdate = true
+      for (const fm of fishMeshes) fm.instanceMatrix.needsUpdate = true
 
       // bubbles
       pointerOn = !!ndc
@@ -526,11 +520,11 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       projHead.uniforms.wipeOut.value = projKicker.uniforms.wipeOut.value = reduced ? 0 : sstep(9, 4, headAhead)
       for (const tb of tablets) {
         const ahead = z - tb.z
-        const near = aspect < 0.9 ? 0 : tb.side * 1.95
+        const near = aspect < 1.0 ? 0 : tb.side * 1.95
         const bob = reduced ? 0 : Math.sin(elapsed * 0.6 + tb.phase) * 0.08
         tb.group.position.set(near, 1.1 + bob, tb.z)
         // turned toward the channel so it reads as you approach
-        tb.group.rotation.set(0, aspect < 0.9 ? 0 : -tb.side * 0.32, reduced ? 0 : Math.sin(elapsed * 0.4 + tb.phase) * 0.015)
+        tb.group.rotation.set(0, aspect < 1.0 ? 0 : -tb.side * 0.32, reduced ? 0 : Math.sin(elapsed * 0.4 + tb.phase) * 0.015)
         const show = reduced ? 1 : sstep(44, 26, ahead)
         const gone = reduced ? 0 : sstep(6, 2, ahead)
         tb.glow.value = show * (1 - gone)
@@ -565,6 +559,7 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       }
     },
     async warmup(renderer) {
+      await fishReady
       for (const t of texts) await t.warmup(renderer, camera, scene)
       await renderer.compileAsync(scene, camera)
     },
@@ -574,7 +569,9 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
         t.dispose({ map: false })
       }
       for (const x of disposables) x.dispose()
-      for (const m of [rays, rocks, coral, kelp, fish, bubbles]) m.dispose()
+      for (const g of fishGeos) g.dispose()
+      for (const m of fishMats) m.dispose()
+      for (const m of [rays, rocks, coral, kelp, ...fishMeshes, bubbles]) m.dispose()
       for (const tb of tablets) tb.group.removeFromParent()
     },
   }

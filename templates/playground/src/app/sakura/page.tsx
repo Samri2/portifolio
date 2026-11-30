@@ -20,12 +20,12 @@ const LINKS = [
 
 export default function Page() {
   return (
-    <main id="top" className="relative bg-[#5f9cf0] text-white">
+    <main id="top" className="relative overflow-x-clip bg-[#5f9cf0] text-white">
       <SakuraScene />
 
-      <header className="fixed inset-x-0 top-0 z-20 flex items-center justify-between px-6 py-5 font-mono text-xs tracking-[0.08em] text-white uppercase transition-colors duration-500 [text-shadow:0_1px_8px_rgb(0_0_0/0.3)] [html[data-past-journey]_&]:bg-[#0a4553]/55 [html[data-past-journey]_&]:backdrop-blur-md">
-        <a href="#top" className="font-serif text-lg tracking-normal normal-case">Samrawit Worku</a>
-        <nav className="flex gap-4 sm:gap-6">
+      <header className="fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 font-mono text-[10px] tracking-[0.08em] text-white uppercase transition-colors duration-500 [text-shadow:0_1px_8px_rgb(0_0_0/0.3)] sm:px-6 sm:py-5 sm:text-xs [html[data-past-journey]_&]:bg-[#0a4553]/55 [html[data-past-journey]_&]:backdrop-blur-md">
+        <a href="#top" className="font-serif text-base tracking-normal normal-case sm:text-lg">Samrawit Worku</a>
+        <nav className="flex gap-3 sm:gap-6">
           <a href="#river" className="opacity-85 hover:opacity-100">Journey</a>
           <a href="#dive" className="opacity-85 hover:opacity-100">Skills</a>
           <a href="#projects" className="opacity-85 hover:opacity-100">Projects</a>
@@ -80,13 +80,13 @@ export default function Page() {
       {/* contact: the only thing after the dive, rising over the reef */}
       <footer
         id="contact"
-        className="relative z-10 flex min-h-[90vh] flex-col items-center justify-center bg-gradient-to-b from-transparent via-[#0a4553]/70 to-[#06303b] px-4 pt-[30vh] pb-12 text-center sm:px-6"
+        className="relative z-10 flex min-h-[85dvh] flex-col items-center justify-center bg-gradient-to-b from-transparent via-[#0a4553]/70 to-[#06303b] px-4 pt-[20vh] pb-16 text-center sm:min-h-[90vh] sm:px-6 sm:pt-[30vh] sm:pb-12"
       >
         <p className="font-mono text-xs tracking-[0.14em] text-[#9ff5e6] uppercase">Contact</p>
-        <h2 className="mt-3 font-serif text-4xl leading-[0.95] md:text-5xl">Let’s connect.</h2>
+        <h2 className="mt-3 font-serif text-3xl leading-[0.95] sm:text-4xl md:text-5xl">Let’s connect.</h2>
         <a
           href={`mailto:${EMAIL}`}
-          className="mt-8 font-serif text-2xl break-all italic underline decoration-[#ff9dbb] decoration-2 underline-offset-8 hover:decoration-[#9ff5e6] md:text-3xl"
+          className="mt-8 font-serif text-xl break-all italic underline decoration-[#ff9dbb] decoration-2 underline-offset-8 hover:decoration-[#9ff5e6] sm:text-2xl md:text-3xl"
         >
           {EMAIL}
         </a>

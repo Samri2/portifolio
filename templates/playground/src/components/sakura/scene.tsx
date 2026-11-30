@@ -223,18 +223,19 @@ export default function SakuraScene() {
       const inkW = (t: Pick<TextHandle, 'mesh' | 'layout'>) => (t.layout.width / t.layout.metrics.fontSize) * t.mesh.scale.x
       const inkH = (t: Pick<TextHandle, 'mesh' | 'layout'>) => (t.layout.height / t.layout.metrics.fontSize) * t.mesh.scale.y
       const fitAll = () => {
-        const wide = camera.aspect > 1
-        fitWidth(title, 12, wide ? 0.3 : 0.62, 0.2)
-        fitWidth(sub, 12, wide ? 0.3 : 0.7, 0.055)
-        fitWidth(angle, 9, 0.46, 0.32)
-        fitWidth(respond, 10, 0.44, 0.32)
-        // right-align the hero pair against a margin; centre it on narrow screens
+        const wide = camera.aspect > 1.05
+        const tablet = camera.aspect >= 0.7 && camera.aspect <= 1.05
+        fitWidth(title, 12, wide ? (camera.aspect < 1.35 ? 0.36 : 0.3) : tablet ? 0.68 : 0.8, 0.22)
+        fitWidth(sub, 12, wide ? (camera.aspect < 1.35 ? 0.36 : 0.3) : tablet ? 0.74 : 0.86, wide ? 0.055 : 0.085)
+        fitWidth(angle, 9, wide ? 0.46 : 0.78, 0.32)
+        fitWidth(respond, 10, wide ? 0.44 : 0.78, 0.32)
+        // right-align the hero pair against a margin; centre it on narrow/tablet portrait screens
         const viewW = 2 * Math.tan((camera.fov * Math.PI) / 360) * 12 * camera.aspect
         const right = viewW / 2 - viewW * 0.07
         title.mesh.position.x = wide ? right - inkW(title) / 2 : 0
         sub.mesh.position.x = wide ? right - inkW(sub) / 2 : 0
-        title.mesh.position.y = 0.7
-        sub.mesh.position.y = title.mesh.position.y - inkH(title) / 2 - 0.45 - inkH(sub) / 2
+        title.mesh.position.y = wide ? 0.7 : 0.85
+        sub.mesh.position.y = title.mesh.position.y - inkH(title) / 2 - (wide ? 0.45 : 0.3) - inkH(sub) / 2
       }
 
       try {
@@ -476,25 +477,25 @@ export default function SakuraScene() {
 
   return (
     <>
-      <div ref={hostRef} className="fixed inset-0 z-0" aria-hidden="true" />
+      <div ref={hostRef} className="fixed inset-0 z-0 touch-pan-y" aria-hidden="true" />
 
       <div
         ref={hintRef}
-        className="pointer-events-none fixed inset-x-0 bottom-7 z-10 flex flex-col items-center gap-2 font-mono text-[11px] tracking-[0.12em] text-white uppercase transition-opacity duration-700 [text-shadow:0_1px_8px_rgb(0_0_0/0.35)]"
+        className="pointer-events-none fixed inset-x-0 bottom-5 z-10 flex flex-col items-center gap-1.5 px-4 text-center font-mono text-[10px] tracking-[0.12em] text-white uppercase transition-opacity duration-700 [text-shadow:0_1px_8px_rgb(0_0_0/0.35)] sm:bottom-7 sm:gap-2 sm:text-[11px]"
       >
         <span>Scroll down</span>
-        <span className="normal-case tracking-normal opacity-80">move to stir the petals · click for a gust</span>
+        <span className="normal-case tracking-normal opacity-80">move or drag to stir · tap for a gust</span>
       </div>
 
       {!ready && !failed && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#5f9cf0] font-mono text-xs tracking-[0.12em] text-white uppercase">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#5f9cf0] px-6 text-center font-mono text-xs tracking-[0.12em] text-white uppercase">
           {['Planting seeds…', 'Growing the tree…', 'Setting the scene…'][loadingLine]}
         </div>
       )}
       {failed && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center">
+        <div className="fixed inset-0 z-10 flex items-center justify-center px-6 text-center">
           <video src={VIDEO} poster="/sakura/poster.jpg" autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" />
-          <p className="relative font-serif text-5xl text-white [text-shadow:0_2px_20px_rgb(0_0_0/0.3)]">Hi, I’m Samrawit.</p>
+          <p className="relative font-serif text-3xl text-white [text-shadow:0_2px_20px_rgb(0_0_0/0.3)] sm:text-5xl">Hi, I’m Samrawit.</p>
         </div>
       )}
     </>

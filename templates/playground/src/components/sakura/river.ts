@@ -224,9 +224,9 @@ export function createRiver(fonts: { serif: MSDFFont; serifMap: Texture; mono: M
       const fh = 2 * Math.tan((camera.fov * Math.PI) / 360) * BG_DIST
       bg.scale.set(fh * aspect, fh, 1)
       // narrow screens: sheets come down the middle, behind the girl; wide: either side of her
-      const spread = Math.min(3, Math.max(0, (aspect - 0.9) * 3.4))
+      const spread = Math.min(3, Math.max(0, (aspect - 0.95) * 3.4))
       for (const s of sheets) s.group.userData.x = s.side * spread
-      const scale = aspect < 0.9 ? 0.72 : 1
+      const scale = aspect < 0.7 ? Math.max(0.48, aspect * 0.95) : aspect < 1.05 ? 0.78 : 1
       for (const s of sheets) s.group.scale.setScalar(scale)
     },
     update(r, mixIn, dt, reduced) {
