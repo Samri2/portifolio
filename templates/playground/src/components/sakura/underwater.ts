@@ -206,10 +206,11 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
   scene.add(kelp)
 
   // ── fish: loaded from /sakura/animated_swimming_tropical_fish_school_loop.glb
-  const fishCount = 12
+  const fishCount = 5
+  const fishPalette = ['#ff9e6d', '#6ee7ff', '#ffd966', '#ff7eb3', '#8ef5c8']
   const fishData = Array.from({ length: fishCount }, (_, i) => {
-    const z0 = 2 - (i / fishCount) * 276 + (rand() - 0.5) * 8
-    const home = new Vector3((rand() - 0.5) * 10, 0.5 + rand() * 3.8, z0)
+    const z0 = -8 - (i / fishCount) * 250 + (rand() - 0.5) * 6
+    const home = new Vector3((rand() - 0.5) * 9, 0.8 + rand() * 3.2, z0)
     const phase = rand() * Math.PI * 2
     const pos = new Vector3(
       home.x + Math.sin(phase) * 3,
@@ -221,11 +222,12 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
       pos,
       vel: new Vector3(rand() - 0.5, (rand() - 0.5) * 0.2, rand() - 0.5).normalize().multiplyScalar(0.8),
       quat: new Quaternion(),
-      radius: 4.5 + rand() * 5.0,
-      speed: 0.2 + rand() * 0.22,
+      radius: 5.0 + rand() * 4.5,
+      speed: 0.2 + rand() * 0.2,
       dir: rand() < 0.5 ? 1 : -1,
       phase,
-      size: 0.8 + rand() * 0.4,
+      size: 0.8 + rand() * 0.35,
+      tint: new Color(fishPalette[i % fishPalette.length]),
       group: null as Group | null,
       mixer: null as AnimationMixer | null,
     }
@@ -243,10 +245,7 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
     const size = box.getSize(new Vector3())
     const norm = 6.5 / Math.max(size.x, size.y, size.z, 1e-4)
 
-    const matCache = new Map<Material, MeshStandardNodeMaterial>()
-    const toNodeMat = (src: Material) => {
-      const cached = matCache.get(src)
-      if (cached) return cached
+    const toNodeMat = (src: Material, tint: Color) => {
       const std = src as Material & {
         map?: Texture | null
         emissiveMap?: Texture | null
@@ -257,37 +256,46 @@ export function createUnderwater(fonts: { serif: MSDFFont; serifMap: Texture; mo
         roughness?: number
         metalness?: number
       }
+      const baseCol = (std.color ? std.color.clone() : new Color('#ffffff')).lerp(tint, 0.65)
+      const emCol = tint.clone().multiplyScalar(0.22)
       const nm = new MeshStandardNodeMaterial({
-        color: std.color ? std.color.clone() : new Color('#ffffff'),
+        color: baseCol,
         map: std.map ?? null,
-        emissive: std.emissive ? std.emissive.clone() : new Color('#000000'),
+        emissive: emCol,
         emissiveMap: std.emissiveMap ?? null,
         normalMap: std.normalMap ?? null,
         aoMap: std.aoMap ?? null,
-        roughness: std.roughness ?? 0.45,
+        roughness: std.roughness ?? 0.4,
         metalness: std.metalness ?? 0.1,
         side: DoubleSide,
       })
       for (const tx of [std.map, std.emissiveMap, std.normalMap, std.aoMap]) {
-        if (tx) fishTexs.push(tx)
+        if (tx && !fishTexs.includes(tx)) fishTexs.push(tx)
       }
-      matCache.set(src, nm)
       fishMats.push(nm)
       return nm
     }
 
-    // convert materials & collect geometries once before cloning
+    // collect original materials & geometries once before cloning
+    const srcMats = new Map<Mesh, Material | Material[]>()
     gltf.scene.traverse((obj) => {
       const m = obj as Mesh
       if (!m.isMesh) return
       fishGeos.push(m.geometry)
       m.frustumCulled = false
-      m.material = Array.isArray(m.material) ? m.material.map(toNodeMat) : toNodeMat(m.material)
+      srcMats.set(m, m.material)
     })
 
     const clip = gltf.animations[0]
     for (let i = 0; i < fishCount; i++) {
       const f = fishData[i]
+      // tint materials per formation so each group has vibrant tropical color
+      gltf.scene.traverse((obj) => {
+        const m = obj as Mesh
+        const orig = srcMats.get(m)
+        if (!m.isMesh || !orig) return
+        m.material = Array.isArray(orig) ? orig.map((om) => toNodeMat(om, f.tint)) : toNodeMat(orig, f.tint)
+      })
       const wrapper = new Group()
       const clone = SkeletonUtils.clone(gltf.scene)
       clone.scale.setScalar(norm)
